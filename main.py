@@ -1,11 +1,27 @@
+import http
 from datetime import datetime
-from fastapi import FastAPI, status, HTTPException, Response
+from fastapi import FastAPI, status, HTTPException, Response, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="eCommerce Products Service API",
     version="2.0.0"
 )
+
+@app.exception_handler(HTTPException)
+async def rfc7807_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "type": "about:blank",
+            "title": http.HTTPStatus(exc.status_code).phrase.title(),
+            "status": exc.status_code,
+            "detail": exc.detail,
+            "instance": request.url.path
+        },
+        headers={"Content-Type": "application/problem+json"}
+    )
 
 # --- MOLDES DE DATOS (SCHEMAS) ---
 
