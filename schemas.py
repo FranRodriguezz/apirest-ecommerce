@@ -23,3 +23,17 @@ class Product(BaseModel):
 
 class ProductResponse(BaseModel):
     data: Product
+
+class AddCartItemRequest(BaseModel):
+    productId: int
+    quantity: int = Field(..., ge=1, description="Quantity must be at least 1")
+
+class CartItem(BaseModel):
+    productId: int
+    quantity: int
+    unitPrice: float
+
+class Cart(BaseModel):
+    id: int
+    items: list[CartItem] = []
+    total: float = 0.0

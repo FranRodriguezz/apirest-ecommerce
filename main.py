@@ -3,7 +3,10 @@ from datetime import datetime
 from fastapi import FastAPI, status, HTTPException, Response, Request
 from fastapi.responses import JSONResponse
 
-from schemas import CreateProductRequest, UpdateProductRequest, Product, ProductResponse
+from schemas import (
+    CreateProductRequest, UpdateProductRequest, Product, ProductResponse,
+    AddCartItemRequest, CartItem, Cart
+)
 
 app = FastAPI(
     title="eCommerce Products Service API",
@@ -28,6 +31,8 @@ async def rfc7807_exception_handler(request: Request, exc: HTTPException):
 
 fake_db = []
 product_id_counter = 1
+carts_db = []
+cart_id_counter = 1
 
 # --- ENDPOINTS ---
 
@@ -102,3 +107,77 @@ def delete_product(id: int):
     
     # 204 No Content no debe devolver body
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# --- ENDPOINTS DE CARRITO ---
+
+@app.post("/carts", status_code=status.HTTP_201_CREATED)
+def create_cart():
+    global cart_id_counter
+    
+    new_cart = Cart(id=cart_id_counter, items=[], total=0.0)
+    carts_db.append(new_cart)
+    cart_id_counter += 1
+    
+    return {"data": new_cart}
+
+
+@app.get("/carts/{id}")
+def get_cart(id: int):
+    cart = next((c for c in carts_db if c.id == id), None)
+    if not cart:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart not found")
+        
+    return {"data": cart}
+
+
+@app.post("/carts/{id}/items")
+def add_item_to_cart(id: int, item_in: AddCartItemRequest):
+    # Validar que exista el carrito
+    cart = next((c for c in carts_db if c.id == id), None)
+    if not cart:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart not found")
+    
+    # Validar que exista el producto en el catálogo
+    product = next((p for p in fake_db if p.id == item_in.productId), None)
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    # Buscar si el producto ya estaba en el carrito
+    existing_item = next((i for i in cart.items if i.productId == item_in.productId), None)
+    
+    if existing_item:
+        # Si ya estaba, se suma la cantidad
+        existing_item.quantity += item_in.quantity
+    else:
+        # Si es nuevo, se agrega congelando el precio actual
+        new_item = CartItem(
+            productId=item_in.productId,
+            quantity=item_in.quantity,
+            unitPrice=product.price
+        )
+        cart.items.append(new_item)
+
+    # Recalcular el total del carrito
+    cart.total = sum(i.quantity * i.unitPrice for i in cart.items)
+    
+    return {"data": cart}
+
+@app.delete("/carts/{id}/items/{productId}")
+def remove_item_from_cart(id: int, productId: int):
+    # Validar que exista el carrito
+    cart = next((c for c in carts_db if c.id == id), None)
+    if not cart:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart not found")
+    
+    # Validar que el producto realmente esté adentro de ese carrito
+    existing_item = next((i for i in cart.items if i.productId == productId), None)
+    if not existing_item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found in cart")
+        
+    # Filtrar la lista para dejar todos los ítems MENOS el que queremos borrar
+    cart.items = [i for i in cart.items if i.productId != productId]
+    
+    # Recalcular el total con los ítems que quedaron
+    cart.total = sum(i.quantity * i.unitPrice for i in cart.items)
+    
+    return {"data": cart}
