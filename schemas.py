@@ -24,16 +24,17 @@ class Product(BaseModel):
 class ProductResponse(BaseModel):
     data: Product
 
-class AddCartItemRequest(BaseModel):
+class AddCartRequest(BaseModel):
     productId: int
-    quantity: int = Field(..., ge=1, description="Quantity must be at least 1")
 
 class CartItem(BaseModel):
+    id: int
     productId: int
-    quantity: int
-    unitPrice: float
+    title: str
+    unitPrice: float = Field(..., ge=0.01, description="Snapshot price")
+    addedAt: datetime
 
 class Cart(BaseModel):
-    id: int
+    userId: int
     items: list[CartItem] = []
-    total: float = 0.0
+    totalPrice: float = Field(default=0.0, ge=0.0)
