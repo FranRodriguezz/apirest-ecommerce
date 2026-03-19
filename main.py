@@ -161,7 +161,8 @@ def add_item_to_cart(userId: int, item_in: AddCartRequest, db: Session = Depends
     db.add(new_item)
     db.flush()
     
-    cart.totalPrice = sum(i.unitPrice for i in cart.items)
+    cart.totalPrice += product.price
+    
     db.commit()
     db.refresh(new_item)
     
