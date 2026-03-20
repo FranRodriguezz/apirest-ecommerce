@@ -1,5 +1,8 @@
 import http
+import os
+import uvicorn
 from datetime import datetime
+from dotenv import load_dotenv
 from fastapi import FastAPI, status, HTTPException, Response, Request, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -11,6 +14,9 @@ from schemas import (
 )
 from database import engine, SessionLocal, Base
 from models import ProductDB, CartDB, CartItemDB
+
+# Se cargan las variables de entorno justo antes de arrancar con la lógica
+load_dotenv()
 
 # Crea las tablas en la base de datos si no existen
 Base.metadata.create_all(bind=engine)
@@ -185,3 +191,15 @@ def remove_item_from_cart(userId: int, cartItemId: int, db: Session = Depends(ge
     db.commit()
     
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# --- INICIO DEL SERVIDOR ---
+if __name__ == "__main__":
+    # Se leen las variables requeridas por el TP, aplicando los defaults exigidos
+    host = os.getenv("HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", 8080))
+    environment = os.getenv("ENVIRONMENT", "development")
+    
+    # Si se esta en desarrollo, activamos el reload automático
+    is_reload = environment == "development"
+    
+    uvicorn.run("main:app", host=host, port=port, reload=is_reload)

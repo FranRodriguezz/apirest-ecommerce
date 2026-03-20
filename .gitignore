@@ -208,3 +208,6 @@ __marimo__/
 
 # Base de datos local
 *.db
+
+# Variables de entorno
+.env
