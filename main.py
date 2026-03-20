@@ -1,3 +1,9 @@
+"""
+Módulo principal de la API REST del eCommerce.
+Gestiona el ciclo de vida de los productos y los carritos de compras de los usuarios,
+implementando persistencia en base de datos y manejo de errores estandarizado (RFC 7807).
+"""
+
 import http
 import os
 import uvicorn
@@ -8,7 +14,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from loguru import logger
 
-# Importaciones locales
 from schemas import (
     CreateProductRequest, UpdateProductRequest, ProductResponse,
     AddCartRequest
@@ -16,10 +21,8 @@ from schemas import (
 from database import engine, SessionLocal, Base
 from models import ProductDB, CartDB, CartItemDB
 
-# Se cargan las variables de entorno justo antes de arrancar con la lógica
 load_dotenv()
 
-# Crea las tablas en la base de datos si no existen
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
@@ -27,20 +30,28 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# --- DEPENDENCIA DE BASE DE DATOS ---
+# --- DEPENDENCIAS ---
 
 def get_db():
+    """
+    Genera y provee una sesión de base de datos para el ciclo de vida de una petición.
+    Garantiza el cierre de la conexión al finalizar la transacción.
+    """
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
 
-# --- MANEJADOR DE ERRORES RFC 7807 ---
+# --- MANEJADORES DE ERRORES ---
 
 @app.exception_handler(HTTPException)
 async def rfc7807_exception_handler(request: Request, exc: HTTPException):
-    # Se registra el error en la consola
+    """
+    Intercepta las excepciones HTTP y formatea la respuesta de error siguiendo
+    el estándar RFC 7807 (Problem Details for HTTP APIs).
+    Registra el error en el sistema de logging.
+    """
     logger.error(f"Error {exc.status_code} en {request.url.path}: {exc.detail}")
 
     return JSONResponse(
@@ -59,6 +70,10 @@ async def rfc7807_exception_handler(request: Request, exc: HTTPException):
 
 @app.post("/products", status_code=status.HTTP_201_CREATED, response_model=ProductResponse)
 def create_product(product_in: CreateProductRequest, db: Session = Depends(get_db)):
+    """
+    Crea un nuevo producto en el catálogo.
+    Registra la fecha de creación y actualización automáticamente.
+    """
     now = datetime.now()
     new_product = ProductDB(
         sellerId=product_in.sellerId,
@@ -78,11 +93,19 @@ def create_product(product_in: CreateProductRequest, db: Session = Depends(get_d
 
 @app.get("/products")
 def get_products(db: Session = Depends(get_db)):
+    """
+    Recupera la lista completa de productos del catálogo.
+    Los resultados se ordenan de forma ascendente por su ID.
+    """
     products = db.query(ProductDB).order_by(ProductDB.id.asc()).all()
     return {"data": products}
 
 @app.get("/products/{id}")
 def get_product(id: int, db: Session = Depends(get_db)):
+    """
+    Recupera los detalles de un producto específico mediante su ID.
+    Retorna error 404 si el producto no existe.
+    """
     product = db.query(ProductDB).filter(ProductDB.id == id).first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
@@ -90,6 +113,10 @@ def get_product(id: int, db: Session = Depends(get_db)):
 
 @app.put("/products/{id}")
 def update_product(id: int, product_in: UpdateProductRequest, db: Session = Depends(get_db)):
+    """
+    Actualiza todos los campos mutables de un producto existente.
+    Actualiza automáticamente la fecha de modificación (updatedAt).
+    """
     product = db.query(ProductDB).filter(ProductDB.id == id).first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
@@ -105,20 +132,23 @@ def update_product(id: int, product_in: UpdateProductRequest, db: Session = Depe
 
 @app.delete("/products/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(id: int, db: Session = Depends(get_db)):
+    """
+    Elimina un producto del catálogo por su ID.
+    Aplica borrado en cascada: elimina cualquier ítem de carrito asociado
+    a este producto en toda la plataforma y recalcula los totales afectados.
+    """
     product = db.query(ProductDB).filter(ProductDB.id == id).first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
     
-    # Requerimiento: Eliminar ítems de carrito asociados a este producto
     affected_items = db.query(CartItemDB).filter(CartItemDB.productId == id).all()
     affected_cart_ids = {item.userId for item in affected_items}
     
     for item in affected_items:
         db.delete(item)
     
-    db.flush() # Sincroniza el borrado de items antes de recalcular totales
+    db.flush()
     
-    # Recalcular el total de los carritos afectados
     for cart_id in affected_cart_ids:
         cart = db.query(CartDB).filter(CartDB.userId == cart_id).first()
         if cart:
@@ -128,21 +158,28 @@ def delete_product(id: int, db: Session = Depends(get_db)):
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-
 # --- ENDPOINTS DE CARRITO ---
 
 @app.get("/cart/{userId}")
 def get_cart(userId: int, db: Session = Depends(get_db)):
+    """
+    Recupera el carrito de compras de un usuario.
+    Los ítems devueltos se ordenan por fecha de adición descendente, y luego por ID descendente.
+    Retorna un carrito vacío con total 0.0 si el usuario no posee registros.
+    """
     cart = db.query(CartDB).filter(CartDB.userId == userId).first()
     if not cart:
         return {"data": {"userId": userId, "items": [], "totalPrice": 0.0}}
     
-    # Ordenamiento requerido por spec
     cart.items.sort(key=lambda x: (x.addedAt, x.id), reverse=True)
     return {"data": cart}
 
 @app.delete("/cart/{userId}", status_code=status.HTTP_204_NO_CONTENT)
 def wipe_cart(userId: int, db: Session = Depends(get_db)):
+    """
+    Elimina todos los ítems contenidos en el carrito de un usuario.
+    Operación idempotente (retorna 204 incluso si el carrito ya está vacío).
+    """
     cart = db.query(CartDB).filter(CartDB.userId == userId).first()
     if cart:
         for item in cart.items:
@@ -154,6 +191,11 @@ def wipe_cart(userId: int, db: Session = Depends(get_db)):
 
 @app.post("/cart/{userId}/items", status_code=status.HTTP_201_CREATED)
 def add_item_to_cart(userId: int, item_in: AddCartRequest, db: Session = Depends(get_db)):
+    """
+    Agrega un producto al carrito de compras de un usuario.
+    Crea el carrito si no existe previamente. 
+    Guarda un 'snapshot' del precio del producto al momento de agregarlo.
+    """
     product = db.query(ProductDB).filter(ProductDB.id == item_in.productId).first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
@@ -183,6 +225,10 @@ def add_item_to_cart(userId: int, item_in: AddCartRequest, db: Session = Depends
 
 @app.delete("/cart/{userId}/items/{cartItemId}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_item_from_cart(userId: int, cartItemId: int, db: Session = Depends(get_db)):
+    """
+    Elimina un ítem específico del carrito de un usuario utilizando su identificador único.
+    Actualiza el precio total del carrito restando el costo congelado del ítem eliminado.
+    """
     cart = db.query(CartDB).filter(CartDB.userId == userId).first()
     if not cart:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart item not found in user's cart")
@@ -191,13 +237,10 @@ def remove_item_from_cart(userId: int, cartItemId: int, db: Session = Depends(ge
     if not item_to_delete:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart item not found in user's cart")
         
-    # Se elimina el ítem de la base de datos
     db.delete(item_to_delete)
     
-    # Se resta el valor directamente del total para evitar problemas de caché del ORM
     cart.totalPrice -= item_to_delete.unitPrice
     
-    # Se previene que el total quede en números negativos por error de decimales
     if cart.totalPrice < 0:
         cart.totalPrice = 0.0
         
@@ -206,13 +249,12 @@ def remove_item_from_cart(userId: int, cartItemId: int, db: Session = Depends(ge
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 # --- INICIO DEL SERVIDOR ---
+
 if __name__ == "__main__":
-    # Se leen las variables requeridas por el TP, aplicando los defaults exigidos
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", 8080))
     environment = os.getenv("ENVIRONMENT", "development")
     
-    # Si se esta en desarrollo, activamos el reload automático
     is_reload = environment == "development"
     
     uvicorn.run("main:app", host=host, port=port, reload=is_reload)
