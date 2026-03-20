@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, status, HTTPException, Response, Request, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from loguru import logger
 
 # Importaciones locales
 from schemas import (
@@ -39,6 +40,9 @@ def get_db():
 
 @app.exception_handler(HTTPException)
 async def rfc7807_exception_handler(request: Request, exc: HTTPException):
+    # Se registra el error en la consola
+    logger.error(f"Error {exc.status_code} en {request.url.path}: {exc.detail}")
+
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -67,6 +71,9 @@ def create_product(product_in: CreateProductRequest, db: Session = Depends(get_d
     db.add(new_product)
     db.commit()
     db.refresh(new_product)
+
+    logger.info(f"Nuevo producto creado exitosamente: ID {new_product.id} - {new_product.title}")
+    
     return {"data": new_product}
 
 @app.get("/products")
