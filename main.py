@@ -73,7 +73,7 @@ def create_product(product_in: CreateProductRequest, db: Session = Depends(get_d
     db.refresh(new_product)
 
     logger.info(f"Nuevo producto creado exitosamente: ID {new_product.id} - {new_product.title}")
-    
+
     return {"data": new_product}
 
 @app.get("/products")
@@ -191,10 +191,16 @@ def remove_item_from_cart(userId: int, cartItemId: int, db: Session = Depends(ge
     if not item_to_delete:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart item not found in user's cart")
         
+    # Se elimina el ítem de la base de datos
     db.delete(item_to_delete)
-    db.flush()
     
-    cart.totalPrice = sum(i.unitPrice for i in cart.items)
+    # Se resta el valor directamente del total para evitar problemas de caché del ORM
+    cart.totalPrice -= item_to_delete.unitPrice
+    
+    # Se previene que el total quede en números negativos por error de decimales
+    if cart.totalPrice < 0:
+        cart.totalPrice = 0.0
+        
     db.commit()
     
     return Response(status_code=status.HTTP_204_NO_CONTENT)
