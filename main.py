@@ -11,6 +11,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 from fastapi import FastAPI, status, HTTPException, Response, Request, Depends
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 from loguru import logger
 
@@ -157,6 +158,22 @@ def delete_product(id: int, db: Session = Depends(get_db)):
     db.delete(product)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Atrapa los errores de validación de Pydantic (que por defecto son 422)
+    y los transforma en un error 400 Bad Request siguiendo el formato RFC 7807.
+    """
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "type": "about:blank",
+            "title": "Bad Request",
+            "status": status.HTTP_400_BAD_REQUEST,
+            "detail": exc.errors()
+        }
+    )
 
 # --- ENDPOINTS DE CARRITO ---
 
