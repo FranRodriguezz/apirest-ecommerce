@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, status, HTTPException, Response, Request, Depends
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 from loguru import logger
 
@@ -171,7 +172,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "type": "about:blank",
             "title": "Bad Request",
             "status": status.HTTP_400_BAD_REQUEST,
-            "detail": exc.errors()
+            "detail": jsonable_encoder(exc.errors())
         }
     )
 
