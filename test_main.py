@@ -41,7 +41,7 @@ def setup_database():
     yield
     Base.metadata.drop_all(bind=engine)
 
-# --- TESTS ---
+# --- TESTS ORIGINALES ---
 
 def test_create_product():
     """Verifica la creación exitosa de un producto y la correcta asignación de su identificador."""
@@ -147,3 +147,57 @@ def test_remove_specific_cart_item():
     check_res = client.get("/cart/20")
     assert len(check_res.json()["data"]["items"]) == 0
     assert check_res.json()["data"]["totalPrice"] == 0.0
+
+# --- NUEVOS TESTS PARA LAS CORRECCIONES ---
+
+def test_validation_error_returns_400():
+    """FALLO 1: Verifica que falten campos devuelva 400 y no 422."""
+    payload = {
+        "sellerId": 1,
+        "price": 100.0
+    }
+    response = client.post("/products", json=payload)
+    assert response.status_code == 400
+
+def test_reject_boolean_values():
+    """FALLO 2: Verifica que enviar booleanos en int o float devuelva 400."""
+    payload = {
+        "sellerId": True,
+        "title": "Producto Booleano",
+        "description": "Test",
+        "price": False
+    }
+    response = client.post("/products", json=payload)
+    assert response.status_code == 400
+
+def test_reject_empty_strings():
+    """FALLO 3: Verifica que enviar strings vacíos en title o desc devuelva 400."""
+    payload = {
+        "sellerId": 1,
+        "title": "",
+        "description": "   ",
+        "price": 100.0
+    }
+    response = client.post("/products", json=payload)
+    assert response.status_code == 400
+
+def test_price_rounding():
+    """FALLO 4: Verifica que el precio se redondee correctamente a 2 decimales."""
+    
+    res1 = client.post("/products", json={
+        "sellerId": 1, "title": "Redondeo A", "description": "Test", "price": 10.999
+    })
+    assert res1.status_code == 201
+    assert res1.json()["data"]["price"] == 11.00
+
+    res2 = client.post("/products", json={
+        "sellerId": 1, "title": "Redondeo B", "description": "Test", "price": 1.005
+    })
+    assert res2.status_code == 201
+    assert res2.json()["data"]["price"] == 1.01
+
+def test_reject_negative_product_id():
+    """FALLO 5: Verifica que enviar un productId negativo al carrito devuelva 400 en vez de 404."""
+
+    response = client.post("/cart/1/items", json={"productId": -1})
+    assert response.status_code == 400
