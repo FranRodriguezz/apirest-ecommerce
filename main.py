@@ -173,7 +173,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "title": "Bad Request",
             "status": status.HTTP_400_BAD_REQUEST,
             "detail": jsonable_encoder(exc.errors())
-        }
+        },
+        media_type="application/problem+json"
     )
 
 # --- ENDPOINTS DE CARRITO ---
