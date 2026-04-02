@@ -163,16 +163,22 @@ def delete_product(id: int, db: Session = Depends(get_db)):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     """
-    Atrapa los errores de validación de Pydantic (que por defecto son 422)
-    y los transforma en un error 400 Bad Request siguiendo el formato RFC 7807.
+    Atrapa los errores de validación de Pydantic y los transforma a RFC 7807.
     """
+    error_messages = []
+    for err in exc.errors():
+        field = str(err["loc"][-1]) if err.get("loc") else "field"
+        error_messages.append(f"{field}: {err['msg']}")
+    
+    detail_string = "; ".join(error_messages)
+
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content={
             "type": "about:blank",
             "title": "Bad Request",
             "status": status.HTTP_400_BAD_REQUEST,
-            "detail": jsonable_encoder(exc.errors())
+            "detail": detail_string
         },
         media_type="application/problem+json"
     )

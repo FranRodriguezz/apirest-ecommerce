@@ -160,6 +160,9 @@ def test_validation_error_returns_400():
     assert response.status_code == 400
     assert response.headers.get("content-type") == "application/problem+json"
 
+    data = response.json()
+    assert isinstance(data["detail"], str)
+
 def test_reject_boolean_values():
     """FALLO 2: Verifica que enviar booleanos en int o float devuelva 400."""
     payload = {
