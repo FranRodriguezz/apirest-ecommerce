@@ -65,7 +65,32 @@ async def rfc7807_exception_handler(request: Request, exc: HTTPException):
             "detail": exc.detail,
             "instance": request.url.path
         },
-        headers={"Content-Type": "application/problem+json"}
+        media_type="application/problem+json"
+    )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Atrapa los errores de validación de Pydantic y los transforma a RFC 7807.
+    Incluye el campo 'instance' obligatorio según el estándar.
+    """
+    error_messages = []
+    for err in exc.errors():
+        field = str(err["loc"][-1]) if err.get("loc") else "field"
+        error_messages.append(f"{field}: {err['msg']}")
+
+    detail_string = "; ".join(error_messages)
+
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "type": "about:blank",
+            "title": "Bad Request",
+            "status": status.HTTP_400_BAD_REQUEST,
+            "detail": detail_string,
+            "instance": request.url.path
+        },
+        media_type="application/problem+json"
     )
 
 # --- ENDPOINTS DE PRODUCTOS ---
@@ -159,29 +184,6 @@ def delete_product(id: int, db: Session = Depends(get_db)):
     db.delete(product)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """
-    Atrapa los errores de validación de Pydantic y los transforma a RFC 7807.
-    """
-    error_messages = []
-    for err in exc.errors():
-        field = str(err["loc"][-1]) if err.get("loc") else "field"
-        error_messages.append(f"{field}: {err['msg']}")
-    
-    detail_string = "; ".join(error_messages)
-
-    return JSONResponse(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        content={
-            "type": "about:blank",
-            "title": "Bad Request",
-            "status": status.HTTP_400_BAD_REQUEST,
-            "detail": detail_string
-        },
-        media_type="application/problem+json"
-    )
 
 # --- ENDPOINTS DE CARRITO ---
 
